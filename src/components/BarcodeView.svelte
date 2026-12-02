@@ -8,11 +8,13 @@
     value,
     format,
     redrawTrigger = 0,
-  } = $props<{
+    large = false,
+  }: {
     value: string;
     format: BarcodeFormat;
     redrawTrigger?: number;
-  }>();
+    large?: boolean;
+  } = $props();
 
   let formatError = $state("");
   let svgElement = $state<SVGSVGElement | null>(null);
@@ -23,26 +25,30 @@
     const _ = redrawTrigger;
     const currentVal = value;
     const currentFormat = format;
+    const isLarge = large;
+    let cancelled = false;
 
     formatError = "";
 
     if (currentFormat === "QR") {
       if (!canvasElement) return;
       QRCode.toCanvas(canvasElement, currentVal, {
-        width: 280,
+        width: isLarge ? 360 : 280,
         margin: 1,
         errorCorrectionLevel: "H",
         color: { light: "#ffffff" },
       }).catch(() => {
-        formatError = "QR Generation failed.";
+        if (!cancelled) {
+          formatError = "QR Generation failed.";
+        }
       });
     } else {
       if (!svgElement) return;
       try {
         JsBarcode(svgElement, currentVal, {
           format: currentFormat,
-          width: 3,
-          height: 120,
+          width: isLarge ? 4 : 3,
+          height: isLarge ? 160 : 120,
           displayValue: true,
           margin: 0,
           background: "#ffffff",
@@ -52,6 +58,10 @@
         svgElement.innerHTML = "";
       }
     }
+
+    return () => {
+      cancelled = true;
+    };
   });
 </script>
 
@@ -84,8 +94,6 @@
     background: #ffffff;
     padding: 8px 0;
     min-height: 140px;
-    transform: translateZ(0);
-    will-change: transform;
   }
 
   .barcode-svg {

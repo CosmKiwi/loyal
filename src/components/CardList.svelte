@@ -1,17 +1,20 @@
 <!-- src/components/CardList.svelte -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { GripVertical, Search, X } from "@lucide/svelte";
   import Sortable from "sortablejs";
-  import { cardStore } from "../store";
+  import { cardStore, viewModeStore } from "../store";
 
-  let { onopenCard } = $props<{
+  let { onopenCard }: {
     onopenCard: (cardId: string) => void;
-  }>();
+  } = $props();
 
   let query = $state("");
   let listElement = $state<HTMLElement | null>(null);
+  let sortableInstance: Sortable | null = null;
 
   let isSearching = $derived(query.trim().length > 0);
+  let isGrid = $derived(viewModeStore.current === "grid");
 
   let filtered = $derived(
     cardStore.items.filter((card) => {
@@ -20,12 +23,15 @@
       return (
         card.store_name.toLowerCase().includes(q) ||
         (card.card_name && card.card_name.toLowerCase().includes(q)) ||
-        card.barcode_number.includes(q)
+        card.barcode_number.toLowerCase().includes(q) ||
+        (card.customer_number &&
+          card.customer_number.toLowerCase().includes(q)) ||
+        (card.notes && card.notes.toLowerCase().includes(q))
       );
     }),
   );
 
-  // Disable drag reordering while actively searching to prevent index bugs
+  // Create Sortable once per mounted list element
   $effect(() => {
     if (!listElement) return;
 
@@ -33,16 +39,40 @@
       handle: ".grab-handle",
       animation: 150,
       ghostClass: "sortable-ghost",
-      disabled: isSearching,
+      disabled: untrack(() => isSearching),
       onEnd: (evt) => {
         if (isSearching) return;
-        if (evt.oldIndex === undefined || evt.newIndex === undefined) return;
+        if (
+          evt.oldIndex === undefined ||
+          evt.newIndex === undefined ||
+          evt.oldIndex === evt.newIndex
+        ) {
+          return;
+        }
         cardStore.reorder(evt.oldIndex, evt.newIndex);
       },
     });
+    sortableInstance = sortable;
 
-    return () => sortable.destroy();
+    return () => {
+      sortable.destroy();
+      if (sortableInstance === sortable) {
+        sortableInstance = null;
+      }
+    };
   });
+
+  // Toggle drag reordering without recreating Sortable while searching
+  $effect(() => {
+    sortableInstance?.option("disabled", isSearching);
+  });
+
+  function handleCardKeydown(e: KeyboardEvent, id: string) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onopenCard(id);
+    }
+  }
 </script>
 
 {#if cardStore.items.length > 0}
@@ -50,6 +80,7 @@
     <Search size={18} class="search-icon" />
     <input
       type="search"
+      aria-label="Search cards"
       placeholder="Search cards..."
       bind:value={query}
       class="search-input"
@@ -72,12 +103,17 @@
 {:else if filtered.length === 0}
   <p class="empty-state">No cards match "{query}".</p>
 {:else}
-  <div id="cardList" bind:this={listElement}>
+  <div id="cardList" class:grid-view={isGrid} bind:this={listElement}>
     {#each filtered as card (card.id)}
-      <div class="card" data-id={card.id} style="border-left: 6px solid {card.color};">
+      <div
+        class="card"
+        class:grid-card={isGrid}
+        data-id={card.id}
+        style="--card-accent: {card.color};"
+      >
         {#if !isSearching}
           <div class="grab-handle" aria-label="Reorder card">
-            <GripVertical size={20} />
+            <GripVertical size={isGrid ? 16 : 20} />
           </div>
         {/if}
 
@@ -86,7 +122,7 @@
           role="button"
           tabindex="0"
           onclick={() => onopenCard(card.id)}
-          onkeydown={(e) => e.key === "Enter" && onopenCard(card.id)}
+          onkeydown={(e) => handleCardKeydown(e, card.id)}
         >
           {#if card.card_name}
             <div class="title-with-badge">
@@ -166,5 +202,58 @@
     border: 1px solid var(--border-color);
     border-radius: 6px;
     color: var(--text-secondary);
+  }
+
+  #cardList .card {
+    border-left: 6px solid var(--card-accent);
+  }
+
+  #cardList.grid-view {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  #cardList.grid-view .grid-card {
+    margin: 0;
+    padding: 0;
+    border-left: 1px solid var(--card-border);
+    border-top: 5px solid var(--card-accent);
+    flex-direction: column;
+    align-items: stretch;
+    position: relative;
+    min-height: 92px;
+  }
+
+  #cardList.grid-view .grid-card .grab-handle {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    padding: 6px;
+    opacity: 0.65;
+  }
+
+  #cardList.grid-view .grid-card .card-content {
+    padding: 12px 28px 12px 12px;
+    gap: 4px;
+    height: 100%;
+    justify-content: space-between;
+  }
+
+  #cardList.grid-view .grid-card .card-content strong {
+    font-size: 0.96rem;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  #cardList.grid-view .grid-card .barcode-text {
+    font-size: 0.76rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

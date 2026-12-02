@@ -7,11 +7,27 @@
     title,
     onclose,
     children,
-  } = $props<{
+  }: {
     title: string;
     onclose: () => void;
     children?: Snippet;
-  }>();
+  } = $props();
+
+  $effect(() => {
+    document.body.classList.add("no-scroll");
+
+    function handleKeydown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        onclose();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeydown);
+    return () => {
+      document.body.classList.remove("no-scroll");
+      window.removeEventListener("keydown", handleKeydown);
+    };
+  });
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
