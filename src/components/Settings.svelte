@@ -19,9 +19,9 @@
   import { REGIONS } from "../presets";
   import type { Card } from "../types";
 
-  let { onclose } = $props<{
+  let { onclose }: {
     onclose: () => void;
-  }>();
+  } = $props();
 
   const version = __APP_VERSION__;
 

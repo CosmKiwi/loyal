@@ -9,12 +9,12 @@
     format,
     redrawTrigger = 0,
     large = false,
-  } = $props<{
+  }: {
     value: string;
     format: BarcodeFormat;
     redrawTrigger?: number;
     large?: boolean;
-  }>();
+  } = $props();
 
   let formatError = $state("");
   let svgElement = $state<SVGSVGElement | null>(null);

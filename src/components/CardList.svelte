@@ -5,9 +5,9 @@
   import Sortable from "sortablejs";
   import { cardStore, viewModeStore } from "../store";
 
-  let { onopenCard } = $props<{
+  let { onopenCard }: {
     onopenCard: (cardId: string) => void;
-  }>();
+  } = $props();
 
   let query = $state("");
   let listElement = $state<HTMLElement | null>(null);

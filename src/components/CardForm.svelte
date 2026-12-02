@@ -13,7 +13,7 @@
     notes = $bindable(""),
     format = $bindable<BarcodeFormat>("CODE128"),
     color = $bindable(""),
-  } = $props<{
+  }: {
     storeName: string;
     cardName: string;
     barcodeNumber: string;
@@ -21,7 +21,7 @@
     notes?: string;
     format: BarcodeFormat;
     color: string;
-  }>();
+  } = $props();
 
   let showPresets = $state(false);
   let hasManualColor = $state(false);

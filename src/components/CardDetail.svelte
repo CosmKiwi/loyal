@@ -20,11 +20,11 @@
     card,
     onclose,
     ondelete,
-  } = $props<{
+  }: {
     card: Card;
     onclose: () => void;
     ondelete: () => void;
-  }>();
+  } = $props();
 
   let isEditing = $state(false);
   let confirmDelete = $state(false);

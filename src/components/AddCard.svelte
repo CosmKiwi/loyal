@@ -12,7 +12,7 @@
   import { getDeterministicColor } from "../presets";
   import type { BarcodeFormat } from "../types";
 
-  let { onclose } = $props<{ onclose: () => void }>();
+  let { onclose }: { onclose: () => void } = $props();
 
   let storeName = $state("");
   let cardName = $state("");

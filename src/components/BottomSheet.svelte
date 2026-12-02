@@ -7,11 +7,11 @@
     title,
     onclose,
     children,
-  } = $props<{
+  }: {
     title: string;
     onclose: () => void;
     children?: Snippet;
-  }>();
+  } = $props();
 
   $effect(() => {
     document.body.classList.add("no-scroll");
