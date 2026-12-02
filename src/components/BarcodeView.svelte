@@ -91,8 +91,6 @@
     background: #ffffff;
     padding: 8px 0;
     min-height: 140px;
-    transform: translateZ(0);
-    will-change: transform;
   }
 
   .barcode-svg {

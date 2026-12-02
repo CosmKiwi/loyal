@@ -126,11 +126,15 @@
         retryTimer = null;
       }
       if (document.visibilityState === "visible") {
-        if (!isEditing) {
-          renderKey += 1;
-        }
         retryTimer = setTimeout(() => {
           retryTimer = null;
+          if (!disposed && !isEditing) {
+            requestAnimationFrame(() => {
+              if (!disposed && !isEditing) {
+                renderKey += 1;
+              }
+            });
+          }
           requestWakeLock();
         }, 150);
       } else {
@@ -140,6 +144,7 @@
 
     requestWakeLock();
     document.addEventListener("visibilitychange", handleResume);
+    document.addEventListener("resume", handleResume);
     window.addEventListener("pageshow", handleResume);
 
     return () => {
@@ -150,6 +155,7 @@
       }
       releaseWakeLock();
       document.removeEventListener("visibilitychange", handleResume);
+      document.removeEventListener("resume", handleResume);
       window.removeEventListener("pageshow", handleResume);
     };
   });
@@ -305,9 +311,7 @@
     position: fixed;
     inset: 0;
     height: 100dvh;
-    background: rgba(15, 23, 42, 0.85);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: rgba(15, 23, 42, 0.94);
     display: flex;
     flex-direction: column;
     align-items: center;

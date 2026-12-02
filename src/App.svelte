@@ -11,10 +11,31 @@
   let activeCardId = $state<string | null>(null);
   let showAddCard = $state(false);
   let showSettings = $state(false);
+  let hasPushedHistory = false;
 
   let activeCard = $derived(
     cardStore.items.find((c) => c.id === activeCardId),
   );
+
+  function pushOverlayHistory(overlay: "card" | "add" | "settings") {
+    if (!hasPushedHistory) {
+      history.pushState({ loyalOverlay: overlay }, "");
+      hasPushedHistory = true;
+    }
+  }
+
+  function closeOverlays(fromPopState = false) {
+    activeCardId = null;
+    showAddCard = false;
+    showSettings = false;
+
+    if (!fromPopState && hasPushedHistory) {
+      hasPushedHistory = false;
+      history.back();
+    } else {
+      hasPushedHistory = false;
+    }
+  }
 
   // Rehydrate state and handle cold wake-ups from mobile deep sleep
   $effect(() => {
@@ -24,27 +45,48 @@
       }
     }
 
+    function handlePopState() {
+      if (hasPushedHistory || activeCardId || showAddCard || showSettings) {
+        closeOverlays(true);
+      }
+    }
+
     window.addEventListener("pageshow", handleGlobalWake);
     document.addEventListener("visibilitychange", handleGlobalWake);
+    document.addEventListener("resume", handleGlobalWake);
+    window.addEventListener("popstate", handlePopState);
 
     return () => {
       window.removeEventListener("pageshow", handleGlobalWake);
       document.removeEventListener("visibilitychange", handleGlobalWake);
+      document.removeEventListener("resume", handleGlobalWake);
+      window.removeEventListener("popstate", handlePopState);
     };
   });
 
   function handleOpenCard(id: string) {
     activeCardId = id;
+    pushOverlayHistory("card");
   }
 
-  function handleCloseCard() {
-    activeCardId = null;
+  function handleOpenAddCard() {
+    showAddCard = true;
+    pushOverlayHistory("add");
+  }
+
+  function handleOpenSettings() {
+    showSettings = true;
+    pushOverlayHistory("settings");
+  }
+
+  function handleCloseOverlay() {
+    closeOverlays(false);
   }
 
   function handleDeleteCard() {
     if (activeCardId) {
       cardStore.remove(activeCardId);
-      activeCardId = null;
+      closeOverlays(false);
     }
   }
 </script>
@@ -55,7 +97,7 @@
       <button
         class="icon-btn-header"
         aria-label="Settings"
-        onclick={() => (showSettings = true)}
+        onclick={handleOpenSettings}
       >
         <SettingsIcon size={24} />
       </button>
@@ -71,23 +113,23 @@
   <button
     class="fab"
     aria-label="Add new card"
-    onclick={() => (showAddCard = true)}
+    onclick={handleOpenAddCard}
   >
     <Plus size={30} />
   </button>
 
   {#if showAddCard}
-    <AddCard onclose={() => (showAddCard = false)} />
+    <AddCard onclose={handleCloseOverlay} />
   {/if}
 
   {#if showSettings}
-    <Settings onclose={() => (showSettings = false)} />
+    <Settings onclose={handleCloseOverlay} />
   {/if}
 
   {#if activeCard}
     <CardDetail
       card={activeCard}
-      onclose={handleCloseCard}
+      onclose={handleCloseOverlay}
       ondelete={handleDeleteCard}
     />
   {/if}

@@ -49,8 +49,6 @@ body {
 
 body.no-scroll {
   overflow: hidden;
-  touch-action: none;
-  height: 100dvh;
 }
 
 #app {
