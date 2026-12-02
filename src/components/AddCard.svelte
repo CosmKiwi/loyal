@@ -19,35 +19,71 @@
 
   let isScanning = $state(false);
   let scanError = $state("");
+  let formError = $state("");
   let scannerRef = $state<HTMLElement | null>(null);
+
+  function mapScannedFormat(formatName?: string): BarcodeFormat | null {
+    if (!formatName) return null;
+    switch (formatName.toUpperCase()) {
+      case "QR_CODE":
+        return "QR";
+      case "EAN_13":
+        return "EAN13";
+      case "UPC_A":
+      case "UPC_E":
+        return "UPC";
+      case "CODE_128":
+        return "CODE128";
+      default:
+        return null;
+    }
+  }
 
   $effect(() => {
     if (!isScanning || !scannerRef) return;
 
     const scanner = new Html5Qrcode(scannerRef.id);
     let isRunning = false;
+    let cancelled = false;
 
     scanner
       .start(
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 250, height: 150 } },
-        (decodedText) => {
+        (decodedText, decodedResult) => {
+          if (cancelled) return;
           barcodeNumber = decodedText;
+          const detected = mapScannedFormat(
+            decodedResult?.result?.format?.formatName,
+          );
+          if (detected) {
+            format = detected;
+          }
           scanError = "";
+          formError = "";
           isScanning = false;
         },
         undefined,
       )
       .then(() => {
+        if (cancelled) {
+          scanner
+            .stop()
+            .then(() => scanner.clear())
+            .catch(() => {});
+          return;
+        }
         isRunning = true;
       })
       .catch(() => {
+        if (cancelled) return;
         isRunning = false;
         isScanning = false;
         scanError = "Camera not available. Please enter details manually.";
       });
 
     return () => {
+      cancelled = true;
       if (
         isRunning ||
         scanner.getState() === Html5QrcodeScannerState.SCANNING
@@ -66,10 +102,11 @@
 
   function saveCard() {
     if (!storeName.trim() || !barcodeNumber.trim()) {
-      alert("Enter Card Type and Barcode");
+      formError = "Card Type and Barcode Number are required.";
       return;
     }
 
+    formError = "";
     cardStore.add({
       store_name: storeName.trim(),
       card_name: cardName.trim() || undefined,
@@ -85,7 +122,7 @@
 
 <BottomSheet title="Add New Card" {onclose}>
   {#if scanError}
-    <div class="scan-error-badge">
+    <div class="error-badge" role="alert">
       <AlertCircle size={16} />
       <span>{scanError}</span>
     </div>
@@ -130,13 +167,20 @@
     bind:color
   />
 
+  {#if formError}
+    <div class="error-badge form-error" role="alert">
+      <AlertCircle size={16} />
+      <span>{formError}</span>
+    </div>
+  {/if}
+
   <button class="btn" style="margin-top: 16px;" onclick={saveCard}>
     Save Card
   </button>
 </BottomSheet>
 
 <style>
-  .scan-error-badge {
+  .error-badge {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -146,5 +190,15 @@
     border-radius: 10px;
     font-size: 0.85rem;
     margin-bottom: 12px;
+  }
+
+  .form-error {
+    margin-top: 12px;
+    margin-bottom: 0;
+  }
+
+  :global(:root.dark) .error-badge {
+    background: rgba(239, 68, 68, 0.15);
+    color: #fca5a5;
   }
 </style>

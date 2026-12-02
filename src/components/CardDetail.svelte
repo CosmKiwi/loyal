@@ -1,6 +1,14 @@
 <!-- src/components/CardDetail.svelte -->
 <script lang="ts">
-  import { Sun, Trash2, Edit3, Check, X, ArrowLeft } from "@lucide/svelte";
+  import {
+    Sun,
+    Trash2,
+    Edit3,
+    Check,
+    X,
+    ArrowLeft,
+    AlertCircle,
+  } from "@lucide/svelte";
   import CardForm from "./CardForm.svelte";
   import BarcodeView from "./BarcodeView.svelte";
   import { cardStore } from "../store";
@@ -18,6 +26,7 @@
 
   let isEditing = $state(false);
   let confirmDelete = $state(false);
+  let editError = $state("");
 
   let draftStoreName = $state("");
   let draftCardName = $state("");
@@ -35,10 +44,13 @@
     draftCustomerNumber = card.customer_number || "";
     draftFormat = card.format;
     draftColor = card.color;
+    editError = "";
   }
 
   $effect(() => {
-    resetDraft();
+    if (!isEditing) {
+      resetDraft();
+    }
   });
 
   // Lock background page scroll while detail overlay is mounted
@@ -49,17 +61,46 @@
     };
   });
 
+  // Close or step back on Escape key
+  $effect(() => {
+    function handleKeydown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (isEditing) {
+        cancelEdit();
+      } else if (confirmDelete) {
+        confirmDelete = false;
+      } else {
+        onclose();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeydown);
+    return () => window.removeEventListener("keydown", handleKeydown);
+  });
+
   // WakeLock & mobile wake-up management
   $effect(() => {
     let wakeLock: WakeLockSentinel | null = null;
+    let disposed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     async function requestWakeLock() {
       try {
-        if ("wakeLock" in navigator && document.visibilityState === "visible") {
-          wakeLock = null;
-          wakeLock = await navigator.wakeLock.request("screen");
+        if (
+          !disposed &&
+          "wakeLock" in navigator &&
+          document.visibilityState === "visible"
+        ) {
+          const sentinel = await navigator.wakeLock.request("screen");
+          if (disposed) {
+            await sentinel.release().catch(() => {});
+            return;
+          }
+          wakeLock = sentinel;
           wakeLock.addEventListener("release", () => {
-            wakeLock = null;
+            if (wakeLock === sentinel) {
+              wakeLock = null;
+            }
           });
         }
       } catch (err: any) {
@@ -69,21 +110,29 @@
 
     async function releaseWakeLock() {
       if (wakeLock !== null) {
+        const sentinel = wakeLock;
+        wakeLock = null;
         try {
-          await wakeLock.release();
+          await sentinel.release();
         } catch (err) {
           console.warn(err);
         }
-        wakeLock = null;
       }
     }
 
     function handleResume() {
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       if (document.visibilityState === "visible") {
         if (!isEditing) {
           renderKey += 1;
         }
-        setTimeout(requestWakeLock, 150);
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          requestWakeLock();
+        }, 150);
       } else {
         releaseWakeLock();
       }
@@ -94,6 +143,11 @@
     window.addEventListener("pageshow", handleResume);
 
     return () => {
+      disposed = true;
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       releaseWakeLock();
       document.removeEventListener("visibilitychange", handleResume);
       window.removeEventListener("pageshow", handleResume);
@@ -112,10 +166,11 @@
 
   function saveEdit() {
     if (!draftStoreName.trim() || !draftBarcodeNumber.trim()) {
-      alert("Store Name and Barcode are required.");
+      editError = "Card Type and Barcode Number are required.";
       return;
     }
 
+    editError = "";
     cardStore.update(card.id, {
       store_name: draftStoreName.trim(),
       card_name: draftCardName.trim() || undefined,
@@ -133,120 +188,142 @@
   }
 </script>
 
-<div class="dark-overlay">
-  {#if isEditing}
-    <div class="barcode-card edit-card">
-      <h2 style="margin: 0 0 8px 0;">Edit Card</h2>
+<div
+  class="dark-overlay"
+  role="dialog"
+  aria-modal="true"
+  aria-label={isEditing ? "Edit Card" : card.card_name || card.store_name}
+>
+  <div class="overlay-inner">
+    {#if isEditing}
+      <div class="barcode-card edit-card">
+        <h2 style="margin: 0 0 8px 0;">Edit Card</h2>
 
-      <CardForm
-        bind:storeName={draftStoreName}
-        bind:cardName={draftCardName}
-        bind:barcodeNumber={draftBarcodeNumber}
-        bind:customerNumber={draftCustomerNumber}
-        bind:format={draftFormat}
-        bind:color={draftColor}
-      />
+        <CardForm
+          bind:storeName={draftStoreName}
+          bind:cardName={draftCardName}
+          bind:barcodeNumber={draftBarcodeNumber}
+          bind:customerNumber={draftCustomerNumber}
+          bind:format={draftFormat}
+          bind:color={draftColor}
+        />
 
-      <div style="margin-top: 16px; display: flex; gap: 10px; width: 100%;">
-        <button class="btn btn-outline" onclick={cancelEdit}>
-          <X size={16} /> Cancel
-        </button>
-        <button class="btn" onclick={saveEdit}>
-          <Check size={16} /> Save
-        </button>
+        {#if editError}
+          <div class="edit-error-badge" role="alert">
+            <AlertCircle size={16} />
+            <span>{editError}</span>
+          </div>
+        {/if}
+
+        <div style="margin-top: 16px; display: flex; gap: 10px; width: 100%;">
+          <button class="btn btn-outline" onclick={cancelEdit}>
+            <X size={16} /> Cancel
+          </button>
+          <button class="btn" onclick={saveEdit}>
+            <Check size={16} /> Save
+          </button>
+        </div>
       </div>
-    </div>
-  {:else}
-    <div
-      class="barcode-card"
-      style="border-top: 6px solid {card.color};"
-    >
-      <h1 class="store-heading">{card.card_name || card.store_name}</h1>
-      {#if card.card_name}
-        <p class="brand-subheading">{card.store_name}</p>
-      {/if}
-      {#if card.customer_number}
-        <p class="customer-subtext">ID: {card.customer_number}</p>
-      {/if}
+    {:else}
+      <div
+        class="barcode-card"
+        style="border-top: 6px solid {card.color};"
+      >
+        <h1 class="store-heading">{card.card_name || card.store_name}</h1>
+        {#if card.card_name}
+          <p class="brand-subheading">{card.store_name}</p>
+        {/if}
+        {#if card.customer_number}
+          <p class="customer-subtext">ID: {card.customer_number}</p>
+        {/if}
 
-      <select id="formatSelector" value={card.format} onchange={changeFormat}>
-        {#each SUPPORTED_FORMATS as fmt}
-          <option value={fmt.value}>{fmt.label}</option>
-        {/each}
-      </select>
+        <select
+          id="formatSelector"
+          aria-label="Barcode format"
+          value={card.format}
+          onchange={changeFormat}
+        >
+          {#each SUPPORTED_FORMATS as fmt}
+            <option value={fmt.value}>{fmt.label}</option>
+          {/each}
+        </select>
 
-      <BarcodeView
-        value={card.barcode_number}
-        format={card.format}
-        redrawTrigger={renderKey}
-      />
+        <BarcodeView
+          value={card.barcode_number}
+          format={card.format}
+          redrawTrigger={renderKey}
+        />
 
-      <div class="brightness-nudge">
-        <Sun size={16} />
-        <span>Scanner not reading? Boost brightness.</span>
-      </div>
+        <div class="brightness-nudge">
+          <Sun size={16} />
+          <span>Scanner not reading? Boost brightness.</span>
+        </div>
 
-      <hr class="card-inner-divider" />
+        <hr class="card-inner-divider" />
 
-      {#if confirmDelete}
-        <div class="delete-box">
-          <p>Delete this card?</p>
-          <div style="display: flex; gap: 8px; width: 100%;">
-            <button
-              class="btn btn-outline"
-              style="flex: 1;"
-              onclick={() => (confirmDelete = false)}
-            >
-              Cancel
+        {#if confirmDelete}
+          <div class="delete-box">
+            <p>Delete this card?</p>
+            <div style="display: flex; gap: 8px; width: 100%;">
+              <button
+                class="btn light-outline-btn"
+                style="flex: 1;"
+                onclick={() => (confirmDelete = false)}
+              >
+                Cancel
+              </button>
+              <button class="btn btn-danger" style="flex: 1;" onclick={ondelete}>
+                Delete
+              </button>
+            </div>
+          </div>
+        {:else}
+          <div class="card-action-row">
+            <button class="subtle-btn" onclick={startEdit}>
+              <Edit3 size={16} /> Edit
             </button>
-            <button class="btn btn-danger" style="flex: 1;" onclick={ondelete}>
-              Delete
+            <button
+              class="subtle-btn danger"
+              onclick={() => (confirmDelete = true)}
+            >
+              <Trash2 size={16} /> Delete Card
             </button>
           </div>
-        </div>
-      {:else}
-        <div class="card-action-row">
-          <button class="subtle-btn" onclick={startEdit}>
-            <Edit3 size={16} /> Edit
-          </button>
-          <button
-            class="subtle-btn danger"
-            onclick={() => (confirmDelete = true)}
-          >
-            <Trash2 size={16} /> Delete Card
-          </button>
-        </div>
-      {/if}
-    </div>
+        {/if}
+      </div>
 
-    <button class="btn-back" onclick={onclose}>
-      <ArrowLeft size={18} />
-      Back to Wallet
-    </button>
-  {/if}
+      <button class="btn-back" onclick={onclose}>
+        <ArrowLeft size={18} />
+        Back to Wallet
+      </button>
+    {/if}
+  </div>
 </div>
 
 <style>
   .dark-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100vw;
+    inset: 0;
     height: 100dvh;
     background: rgba(15, 23, 42, 0.85);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     display: flex;
     flex-direction: column;
-    justify-content: center;
     align-items: center;
     z-index: 1000;
     padding: 20px;
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
+  }
+
+  .overlay-inner {
+    margin: auto 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
   }
 
   .barcode-card {
@@ -362,6 +439,35 @@
     color: #ef4444;
     font-size: 0.85rem;
     font-weight: 600;
+  }
+
+  .light-outline-btn {
+    background: transparent;
+    border: 1px solid #cbd5e1;
+    color: #334155;
+  }
+
+  .light-outline-btn:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+  }
+
+  .edit-error-badge {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #fef2f2;
+    color: #ef4444;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    margin-top: 12px;
+  }
+
+  :global(:root.dark) .edit-error-badge {
+    background: rgba(239, 68, 68, 0.15);
+    color: #fca5a5;
   }
 
   .btn-back {

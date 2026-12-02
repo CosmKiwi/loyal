@@ -1,5 +1,6 @@
 <!-- src/components/CardList.svelte -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { GripVertical, Search, X } from "@lucide/svelte";
   import Sortable from "sortablejs";
   import { cardStore } from "../store";
@@ -10,6 +11,7 @@
 
   let query = $state("");
   let listElement = $state<HTMLElement | null>(null);
+  let sortableInstance: Sortable | null = null;
 
   let isSearching = $derived(query.trim().length > 0);
 
@@ -20,12 +22,13 @@
       return (
         card.store_name.toLowerCase().includes(q) ||
         (card.card_name && card.card_name.toLowerCase().includes(q)) ||
-        card.barcode_number.includes(q)
+        card.barcode_number.toLowerCase().includes(q) ||
+        (card.customer_number && card.customer_number.toLowerCase().includes(q))
       );
     }),
   );
 
-  // Disable drag reordering while actively searching to prevent index bugs
+  // Create Sortable once per mounted list element
   $effect(() => {
     if (!listElement) return;
 
@@ -33,16 +36,40 @@
       handle: ".grab-handle",
       animation: 150,
       ghostClass: "sortable-ghost",
-      disabled: isSearching,
+      disabled: untrack(() => isSearching),
       onEnd: (evt) => {
         if (isSearching) return;
-        if (evt.oldIndex === undefined || evt.newIndex === undefined) return;
+        if (
+          evt.oldIndex === undefined ||
+          evt.newIndex === undefined ||
+          evt.oldIndex === evt.newIndex
+        ) {
+          return;
+        }
         cardStore.reorder(evt.oldIndex, evt.newIndex);
       },
     });
+    sortableInstance = sortable;
 
-    return () => sortable.destroy();
+    return () => {
+      sortable.destroy();
+      if (sortableInstance === sortable) {
+        sortableInstance = null;
+      }
+    };
   });
+
+  // Toggle drag reordering without recreating Sortable while searching
+  $effect(() => {
+    sortableInstance?.option("disabled", isSearching);
+  });
+
+  function handleCardKeydown(e: KeyboardEvent, id: string) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onopenCard(id);
+    }
+  }
 </script>
 
 {#if cardStore.items.length > 0}
@@ -50,6 +77,7 @@
     <Search size={18} class="search-icon" />
     <input
       type="search"
+      aria-label="Search cards"
       placeholder="Search cards..."
       bind:value={query}
       class="search-input"
@@ -86,7 +114,7 @@
           role="button"
           tabindex="0"
           onclick={() => onopenCard(card.id)}
-          onkeydown={(e) => e.key === "Enter" && onopenCard(card.id)}
+          onkeydown={(e) => handleCardKeydown(e, card.id)}
         >
           {#if card.card_name}
             <div class="title-with-badge">

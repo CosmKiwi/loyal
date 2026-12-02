@@ -22,6 +22,44 @@
   }>();
 
   let showPresets = $state(false);
+  let hasManualColor = $state(false);
+  let comboboxRef = $state<HTMLElement | null>(null);
+
+  // If the form starts with an existing color (e.g. Edit mode), treat it as manual until cleared
+  let initializedColor = false;
+  $effect(() => {
+    if (!initializedColor) {
+      initializedColor = true;
+      if (color) {
+        hasManualColor = true;
+      }
+    }
+  });
+
+  // Close presets dropdown on outside click or Escape
+  $effect(() => {
+    if (!showPresets) return;
+
+    function handleOutsidePointer(e: PointerEvent) {
+      if (comboboxRef && !comboboxRef.contains(e.target as Node)) {
+        showPresets = false;
+      }
+    }
+
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        showPresets = false;
+      }
+    }
+
+    document.addEventListener("pointerdown", handleOutsidePointer);
+    window.addEventListener("keydown", handleEscape, true);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointer);
+      window.removeEventListener("keydown", handleEscape, true);
+    };
+  });
 
   let currentBrands = $derived(
     REGIONS[regionStore.current]?.brands ?? REGIONS["NZ"].brands,
@@ -43,35 +81,52 @@
     storeName = brand.name;
     color = brand.color;
     format = brand.format;
+    hasManualColor = false;
     showPresets = false;
   }
 
   function handleInput(val: string) {
     storeName = val;
+    const trimmed = val.trim();
     const match = currentBrands.find(
-      (b) => b.name.toLowerCase() === val.trim().toLowerCase(),
+      (b) => b.name.toLowerCase() === trimmed.toLowerCase(),
     );
     if (match) {
       color = match.color;
       format = match.format;
-    } else if (!color) {
-      color = getDeterministicColor(val);
+      hasManualColor = false;
+    } else if (!hasManualColor) {
+      color = trimmed ? getDeterministicColor(trimmed) : "";
     }
   }
 
   function clearStoreName() {
     storeName = "";
     color = "";
+    hasManualColor = false;
     showPresets = true;
+  }
+
+  function handleComboboxFocusOut(e: FocusEvent) {
+    const nextTarget = e.relatedTarget as Node | null;
+    if (comboboxRef && (!nextTarget || !comboboxRef.contains(nextTarget))) {
+      showPresets = false;
+    }
   }
 </script>
 
 <div class="card-form">
   <!-- Brand / Store Type Picker -->
-  <div class="combobox-wrapper">
+  <div
+    class="combobox-wrapper"
+    bind:this={comboboxRef}
+    onfocusout={handleComboboxFocusOut}
+  >
     <div class="input-with-actions">
       <input
         type="text"
+        class="combobox-input"
+        aria-label="Card Type"
         placeholder="Card Type (e.g. Club+, Everyday Rewards)"
         value={storeName}
         onfocus={() => (showPresets = true)}
@@ -83,7 +138,7 @@
             type="button"
             class="icon-btn-subtle"
             onclick={clearStoreName}
-            aria-label="Clear"
+            aria-label="Clear card type"
           >
             <X size={16} />
           </button>
@@ -93,6 +148,7 @@
           class="icon-btn-subtle"
           onclick={() => (showPresets = !showPresets)}
           aria-label="Toggle brand options"
+          aria-expanded={showPresets}
         >
           <ChevronDown size={18} />
         </button>
@@ -124,19 +180,30 @@
   <!-- Optional Custom Card Name / Nickname -->
   <input
     type="text"
+    aria-label="Card Name (optional)"
     bind:value={cardName}
     placeholder="Card Name (optional, e.g. Mum's Card, Work)"
   />
 
-  <input type="text" bind:value={barcodeNumber} placeholder="Barcode Number" />
   <input
     type="text"
+    aria-label="Barcode Number"
+    bind:value={barcodeNumber}
+    placeholder="Barcode Number"
+  />
+  <input
+    type="text"
+    aria-label="Customer or Member ID (optional)"
     bind:value={customerNumber}
     placeholder="Customer / Member ID (optional)"
   />
 
   <div class="meta-row">
-    <select bind:value={format} class="format-dropdown">
+    <select
+      bind:value={format}
+      class="format-dropdown"
+      aria-label="Barcode format"
+    >
       {#each SUPPORTED_FORMATS as fmt}
         <option value={fmt.value}>{fmt.label}</option>
       {/each}
@@ -145,10 +212,15 @@
     <label
       class="color-swatch-btn"
       style="background-color: {color || '#4f46e5'};"
+      aria-label="Choose custom card color"
     >
       <input
         type="color"
-        bind:value={color}
+        value={color || "#4f46e5"}
+        oninput={(e) => {
+          color = (e.target as HTMLInputElement).value;
+          hasManualColor = true;
+        }}
         class="hidden-color-input"
         title="Choose custom color"
       />
@@ -162,7 +234,10 @@
         class="palette-bubble"
         class:selected={color.toLowerCase() === c.toLowerCase()}
         style="background-color: {c};"
-        onclick={() => (color = c)}
+        onclick={() => {
+          color = c;
+          hasManualColor = true;
+        }}
         aria-label="Pick color {c}"
       ></button>
     {/each}
@@ -186,6 +261,10 @@
     position: relative;
     display: flex;
     align-items: center;
+  }
+
+  .combobox-input {
+    padding-right: 76px;
   }
 
   .input-trailing-icons {

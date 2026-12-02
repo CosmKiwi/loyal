@@ -1,9 +1,17 @@
 <!-- src/components/Settings.svelte -->
 <script lang="ts">
-  import { Download, Upload, Globe, Moon } from "@lucide/svelte";
+  import {
+    Download,
+    Upload,
+    Globe,
+    Moon,
+    AlertCircle,
+    CheckCircle2,
+  } from "@lucide/svelte";
   import BottomSheet from "./BottomSheet.svelte";
   import { cardStore, regionStore, themeStore, migrateCards } from "../store";
   import { REGIONS } from "../presets";
+  import type { Card } from "../types";
 
   let { onclose } = $props<{
     onclose: () => void;
@@ -12,37 +20,64 @@
   const version = __APP_VERSION__;
 
   let fileInput = $state<HTMLInputElement | null>(null);
+  let pendingRestore = $state<Card[] | null>(null);
+  let statusMessage = $state("");
+  let statusType = $state<"success" | "error">("success");
 
   function backupCards() {
     const date = new Date().toISOString().split("T")[0];
-    const dataStr =
-      "data:text/json;charset=utf-8," +
-      encodeURIComponent(JSON.stringify(cardStore.items));
+    const blob = new Blob([JSON.stringify(cardStore.items, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
 
     const dl = document.createElement("a");
-    dl.setAttribute("href", dataStr);
+    dl.setAttribute("href", url);
     dl.setAttribute("download", `loyal_backup_${date}.json`);
     document.body.appendChild(dl);
     dl.click();
     document.body.removeChild(dl);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function applyRestore(cards: Card[]) {
+    cardStore.replace(cards);
+    pendingRestore = null;
+    statusType = "success";
+    statusMessage = `Restored ${cards.length} ${cards.length === 1 ? "card" : "cards"} successfully.`;
   }
 
   function handleFile(e: Event) {
     const target = e.target as HTMLInputElement;
     if (!target.files || target.files.length === 0) return;
 
+    statusMessage = "";
+    pendingRestore = null;
+
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
-        if (evt.target?.result) {
-          const parsed = JSON.parse(evt.target.result as string);
-          const upgraded = migrateCards(parsed);
-          cardStore.replace(upgraded);
-          alert("Backup restored and upgraded successfully!");
-          onclose();
+        if (!evt.target?.result) {
+          throw new Error("Empty file");
         }
-      } catch (err) {
-        alert("Invalid backup file.");
+        const parsed: unknown = JSON.parse(evt.target.result as string);
+        if (!Array.isArray(parsed)) {
+          throw new Error("Backup must be a JSON array of cards.");
+        }
+
+        const upgraded = migrateCards(parsed);
+        if (parsed.length > 0 && upgraded.length === 0) {
+          throw new Error("No valid cards found in backup file.");
+        }
+
+        if (cardStore.items.length > 0) {
+          pendingRestore = upgraded;
+        } else {
+          applyRestore(upgraded);
+        }
+      } catch {
+        statusType = "error";
+        statusMessage = "Invalid backup file. Please select a Loyal JSON backup.";
       }
     };
     reader.readAsText(target.files[0]);
@@ -81,17 +116,58 @@
     </select>
   </div>
 
-  <div class="actions-group">
-    <button class="btn btn-outline" onclick={backupCards}>
-      <Download size={18} />
-      Backup to File
-    </button>
+  {#if statusMessage}
+    <div
+      class="status-banner"
+      class:status-error={statusType === "error"}
+      class:status-success={statusType === "success"}
+      role="alert"
+    >
+      {#if statusType === "error"}
+        <AlertCircle size={16} />
+      {:else}
+        <CheckCircle2 size={16} />
+      {/if}
+      <span>{statusMessage}</span>
+    </div>
+  {/if}
 
-    <button class="btn btn-outline" onclick={() => fileInput?.click()}>
-      <Upload size={18} />
-      Restore from File
-    </button>
-  </div>
+  {#if pendingRestore}
+    <div class="restore-confirm">
+      <p>
+        Replace your <strong>{cardStore.items.length}</strong> existing
+        {cardStore.items.length === 1 ? "card" : "cards"} with
+        <strong>{pendingRestore.length}</strong>
+        {pendingRestore.length === 1 ? "card" : "cards"} from backup?
+      </p>
+      <div class="confirm-actions">
+        <button
+          class="btn btn-outline"
+          onclick={() => (pendingRestore = null)}
+        >
+          Cancel
+        </button>
+        <button
+          class="btn btn-danger"
+          onclick={() => pendingRestore && applyRestore(pendingRestore)}
+        >
+          Replace Cards
+        </button>
+      </div>
+    </div>
+  {:else}
+    <div class="actions-group">
+      <button class="btn btn-outline" onclick={backupCards}>
+        <Download size={18} />
+        Backup to File
+      </button>
+
+      <button class="btn btn-outline" onclick={() => fileInput?.click()}>
+        <Upload size={18} />
+        Restore from File
+      </button>
+    </div>
+  {/if}
 
   <input
     type="file"
@@ -138,6 +214,56 @@
 
   .setting-select:focus {
     border-color: var(--primary);
+  }
+
+  .status-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    margin-bottom: 12px;
+  }
+
+  .status-error {
+    background: #fef2f2;
+    color: #ef4444;
+  }
+
+  .status-success {
+    background: #ecfdf5;
+    color: #059669;
+  }
+
+  :global(:root.dark) .status-error {
+    background: rgba(239, 68, 68, 0.15);
+    color: #fca5a5;
+  }
+
+  :global(:root.dark) .status-success {
+    background: rgba(16, 185, 129, 0.15);
+    color: #6ee7b7;
+  }
+
+  .restore-confirm {
+    border: 1px solid var(--border-color);
+    background: var(--bg-body);
+    border-radius: 12px;
+    padding: 14px;
+    margin-top: 10px;
+    text-align: center;
+  }
+
+  .restore-confirm p {
+    margin: 0 0 12px;
+    font-size: 0.9rem;
+    color: var(--text-primary);
+  }
+
+  .confirm-actions {
+    display: flex;
+    gap: 8px;
   }
 
   .actions-group {

@@ -23,6 +23,7 @@
     const _ = redrawTrigger;
     const currentVal = value;
     const currentFormat = format;
+    let cancelled = false;
 
     formatError = "";
 
@@ -34,7 +35,9 @@
         errorCorrectionLevel: "H",
         color: { light: "#ffffff" },
       }).catch(() => {
-        formatError = "QR Generation failed.";
+        if (!cancelled) {
+          formatError = "QR Generation failed.";
+        }
       });
     } else {
       if (!svgElement) return;
@@ -52,6 +55,10 @@
         svgElement.innerHTML = "";
       }
     }
+
+    return () => {
+      cancelled = true;
+    };
   });
 </script>
 
