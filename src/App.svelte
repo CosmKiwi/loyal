@@ -4,8 +4,13 @@
   import AddCard from "./components/AddCard.svelte";
   import CardDetail from "./components/CardDetail.svelte";
   import Settings from "./components/Settings.svelte";
-  import { cardStore } from "./store";
-  import { Plus, Settings as SettingsIcon } from "@lucide/svelte";
+  import { cardStore, viewModeStore } from "./store";
+  import {
+    Plus,
+    Settings as SettingsIcon,
+    LayoutGrid,
+    List,
+  } from "@lucide/svelte";
   import heroImage from "./assets/loyal_hero.png";
 
   let activeCardId = $state<string | null>(null);
@@ -106,7 +111,27 @@
   </header>
 
   <main class="container">
-    <h2>My Cards</h2>
+    <div class="section-header">
+      <h2>My Cards</h2>
+      {#if cardStore.items.length > 0}
+        <button
+          type="button"
+          class="view-toggle-btn"
+          aria-label={viewModeStore.current === "grid"
+            ? "Switch to list view"
+            : "Switch to grid view"}
+          onclick={() =>
+            (viewModeStore.current =
+              viewModeStore.current === "grid" ? "list" : "grid")}
+        >
+          {#if viewModeStore.current === "grid"}
+            <List size={18} />
+          {:else}
+            <LayoutGrid size={18} />
+          {/if}
+        </button>
+      {/if}
+    </div>
     <CardList onopenCard={handleOpenCard} />
   </main>
 

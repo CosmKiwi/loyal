@@ -9,7 +9,13 @@
     CheckCircle2,
   } from "@lucide/svelte";
   import BottomSheet from "./BottomSheet.svelte";
-  import { cardStore, regionStore, themeStore, migrateCards } from "../store";
+  import {
+    cardStore,
+    regionStore,
+    themeStore,
+    lastBackupStore,
+    migrateCards,
+  } from "../store";
   import { REGIONS } from "../presets";
   import type { Card } from "../types";
 
@@ -23,6 +29,25 @@
   let pendingRestore = $state<Card[] | null>(null);
   let statusMessage = $state("");
   let statusType = $state<"success" | "error">("success");
+
+  let lastBackupLabel = $derived.by(() => {
+    const raw = lastBackupStore.current;
+    if (!raw) return "Never";
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return "Never";
+    const today = new Date();
+    const diffDays = Math.floor(
+      (today.setHours(0, 0, 0, 0) - new Date(parsed).setHours(0, 0, 0, 0)) /
+        86_400_000,
+    );
+    if (diffDays === 0) return "Today";
+    if (diffDays === 1) return "Yesterday";
+    return parsed.toLocaleDateString(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  });
 
   function backupCards() {
     const date = new Date().toISOString().split("T")[0];
@@ -38,13 +63,25 @@
     dl.click();
     document.body.removeChild(dl);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    lastBackupStore.recordNow();
   }
 
-  function applyRestore(cards: Card[]) {
+  function applyReplace(cards: Card[]) {
     cardStore.replace(cards);
     pendingRestore = null;
     statusType = "success";
-    statusMessage = `Restored ${cards.length} ${cards.length === 1 ? "card" : "cards"} successfully.`;
+    statusMessage = `Replaced wallet with ${cards.length} ${cards.length === 1 ? "card" : "cards"}.`;
+  }
+
+  function applyMerge(cards: Card[]) {
+    const { added, skipped } = cardStore.merge(cards);
+    pendingRestore = null;
+    statusType = "success";
+    statusMessage =
+      skipped > 0
+        ? `Merged ${added} new ${added === 1 ? "card" : "cards"} (${skipped} duplicate${skipped === 1 ? "" : "s"} skipped).`
+        : `Merged ${added} new ${added === 1 ? "card" : "cards"}.`;
   }
 
   function handleFile(e: Event) {
@@ -73,7 +110,7 @@
         if (cardStore.items.length > 0) {
           pendingRestore = upgraded;
         } else {
-          applyRestore(upgraded);
+          applyReplace(upgraded);
         }
       } catch {
         statusType = "error";
@@ -135,24 +172,31 @@
   {#if pendingRestore}
     <div class="restore-confirm">
       <p>
-        Replace your <strong>{cardStore.items.length}</strong> existing
-        {cardStore.items.length === 1 ? "card" : "cards"} with
-        <strong>{pendingRestore.length}</strong>
-        {pendingRestore.length === 1 ? "card" : "cards"} from backup?
+        Backup contains <strong>{pendingRestore.length}</strong>
+        {pendingRestore.length === 1 ? "card" : "cards"}. How would you like to
+        restore into your wallet ({cardStore.items.length} existing)?
       </p>
-      <div class="confirm-actions">
+      <div class="confirm-stack">
         <button
-          class="btn btn-outline"
-          onclick={() => (pendingRestore = null)}
+          class="btn"
+          onclick={() => pendingRestore && applyMerge(pendingRestore)}
         >
-          Cancel
+          Merge (Keep Existing)
         </button>
-        <button
-          class="btn btn-danger"
-          onclick={() => pendingRestore && applyRestore(pendingRestore)}
-        >
-          Replace Cards
-        </button>
+        <div class="confirm-actions">
+          <button
+            class="btn btn-outline"
+            onclick={() => (pendingRestore = null)}
+          >
+            Cancel
+          </button>
+          <button
+            class="btn btn-danger"
+            onclick={() => pendingRestore && applyReplace(pendingRestore)}
+          >
+            Replace All
+          </button>
+        </div>
       </div>
     </div>
   {:else}
@@ -167,6 +211,10 @@
         Restore from File
       </button>
     </div>
+
+    <p class="backup-meta">
+      Last backed up: <strong>{lastBackupLabel}</strong>
+    </p>
   {/if}
 
   <input
@@ -261,6 +309,12 @@
     color: var(--text-primary);
   }
 
+  .confirm-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
   .confirm-actions {
     display: flex;
     gap: 8px;
@@ -273,9 +327,16 @@
     margin-top: 10px;
   }
 
+  .backup-meta {
+    text-align: center;
+    margin: 12px 0 0;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+  }
+
   .version-tag {
     text-align: center;
-    margin-top: 24px;
+    margin-top: 18px;
     color: var(--text-secondary);
     font-size: 0.85em;
   }

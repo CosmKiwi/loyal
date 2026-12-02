@@ -3,6 +3,7 @@ import { SUPPORTED_FORMATS, type BarcodeFormat, type Card } from "./types";
 import { REGIONS, getDeterministicColor } from "./presets";
 
 export type Theme = "system" | "light" | "dark";
+export type ViewMode = "list" | "grid";
 
 const VALID_FORMATS = new Set<string>(SUPPORTED_FORMATS.map((f) => f.value));
 
@@ -90,12 +91,18 @@ export function migrateCards(rawCards: unknown): Card[] {
           ? String(item.customer_number).trim()
           : undefined;
 
+      const notes =
+        item.notes != null && String(item.notes).trim()
+          ? String(item.notes).trim()
+          : undefined;
+
       return {
         id,
         store_name: storeName,
         card_name: cardName,
         barcode_number: String(item.barcode_number ?? ""),
         customer_number: customerNumber,
+        notes,
         format,
         color,
       };
@@ -243,6 +250,34 @@ export const cardStore = {
     cardList = newCards;
     saveCards();
   },
+  merge(incomingCards: Card[]): { added: number; skipped: number } {
+    const existingBarcodes = new Set(
+      cardList.map((c) => c.barcode_number.trim().toLowerCase()),
+    );
+    const existingIds = new Set(cardList.map((c) => c.id));
+    let added = 0;
+    let skipped = 0;
+
+    for (const card of incomingCards) {
+      const normalizedBarcode = card.barcode_number.trim().toLowerCase();
+      if (normalizedBarcode && existingBarcodes.has(normalizedBarcode)) {
+        skipped += 1;
+        continue;
+      }
+      const id = existingIds.has(card.id) ? generateId() : card.id;
+      existingIds.add(id);
+      if (normalizedBarcode) {
+        existingBarcodes.add(normalizedBarcode);
+      }
+      cardList.push({ ...card, id });
+      added += 1;
+    }
+
+    if (added > 0) {
+      saveCards();
+    }
+    return { added, skipped };
+  },
   rehydrate() {
     if (typeof window === "undefined") return;
     const raw = safeGetItem("cards");
@@ -257,3 +292,37 @@ export const cardStore = {
     }
   },
 };
+
+// --- View Mode Reactive State ---
+const rawViewMode = safeGetItem("loyal_view_mode");
+const initialViewMode: ViewMode = rawViewMode === "grid" ? "grid" : "list";
+let currentViewMode = $state<ViewMode>(initialViewMode);
+
+export const viewModeStore = {
+  get current() {
+    return currentViewMode;
+  },
+  set current(val: ViewMode) {
+    currentViewMode = val;
+    safeSetItem("loyal_view_mode", val);
+  },
+};
+
+// --- Last Backup Timestamp Reactive State ---
+let lastBackupAt = $state<string | null>(safeGetItem("loyal_last_backup"));
+
+export const lastBackupStore = {
+  get current() {
+    return lastBackupAt;
+  },
+  recordNow() {
+    const iso = new Date().toISOString();
+    lastBackupAt = iso;
+    safeSetItem("loyal_last_backup", iso);
+  },
+};
+
+// Request persistent storage so mobile browsers are less likely to evict localStorage
+if (typeof navigator !== "undefined" && navigator.storage?.persist) {
+  navigator.storage.persist().catch(() => {});
+}

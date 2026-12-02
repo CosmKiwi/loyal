@@ -10,6 +10,7 @@
     cardName = $bindable(""),
     barcodeNumber = $bindable(""),
     customerNumber = $bindable(""),
+    notes = $bindable(""),
     format = $bindable<BarcodeFormat>("CODE128"),
     color = $bindable(""),
   } = $props<{
@@ -17,6 +18,7 @@
     cardName: string;
     barcodeNumber: string;
     customerNumber: string;
+    notes?: string;
     format: BarcodeFormat;
     color: string;
   }>();
@@ -197,6 +199,14 @@
     bind:value={customerNumber}
     placeholder="Customer / Member ID (optional)"
   />
+
+  <textarea
+    rows="2"
+    class="notes-input"
+    aria-label="Notes (optional)"
+    bind:value={notes}
+    placeholder="Notes (optional, e.g. PIN, expiry, linked email)"
+  ></textarea>
 
   <div class="meta-row">
     <select
@@ -408,5 +418,26 @@
   .palette-bubble.selected {
     border-color: var(--text-primary);
     transform: scale(1.15);
+  }
+
+  .notes-input {
+    background: var(--bg-body);
+    color: var(--text-primary);
+    padding: 11px 15px;
+    margin: 8px 0;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    width: 100%;
+    display: block;
+    font-size: 15px;
+    font-family: inherit;
+    outline: none;
+    resize: vertical;
+    min-height: 62px;
+    transition: border-color 0.15s ease;
+  }
+
+  .notes-input:focus {
+    border-color: var(--primary);
   }
 </style>

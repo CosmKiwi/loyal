@@ -8,10 +8,12 @@
     value,
     format,
     redrawTrigger = 0,
+    large = false,
   } = $props<{
     value: string;
     format: BarcodeFormat;
     redrawTrigger?: number;
+    large?: boolean;
   }>();
 
   let formatError = $state("");
@@ -23,6 +25,7 @@
     const _ = redrawTrigger;
     const currentVal = value;
     const currentFormat = format;
+    const isLarge = large;
     let cancelled = false;
 
     formatError = "";
@@ -30,7 +33,7 @@
     if (currentFormat === "QR") {
       if (!canvasElement) return;
       QRCode.toCanvas(canvasElement, currentVal, {
-        width: 280,
+        width: isLarge ? 360 : 280,
         margin: 1,
         errorCorrectionLevel: "H",
         color: { light: "#ffffff" },
@@ -44,8 +47,8 @@
       try {
         JsBarcode(svgElement, currentVal, {
           format: currentFormat,
-          width: 3,
-          height: 120,
+          width: isLarge ? 4 : 3,
+          height: isLarge ? 160 : 120,
           displayValue: true,
           margin: 0,
           background: "#ffffff",

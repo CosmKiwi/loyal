@@ -8,6 +8,8 @@
     X,
     ArrowLeft,
     AlertCircle,
+    Copy,
+    Maximize2,
   } from "@lucide/svelte";
   import CardForm from "./CardForm.svelte";
   import BarcodeView from "./BarcodeView.svelte";
@@ -26,12 +28,16 @@
 
   let isEditing = $state(false);
   let confirmDelete = $state(false);
+  let isZoomed = $state(false);
   let editError = $state("");
+  let copiedField = $state<"barcode" | "customer" | null>(null);
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   let draftStoreName = $state("");
   let draftCardName = $state("");
   let draftBarcodeNumber = $state("");
   let draftCustomerNumber = $state("");
+  let draftNotes = $state("");
   let draftFormat = $state<BarcodeFormat>("CODE128");
   let draftColor = $state("");
 
@@ -42,6 +48,7 @@
     draftCardName = card.card_name || "";
     draftBarcodeNumber = card.barcode_number;
     draftCustomerNumber = card.customer_number || "";
+    draftNotes = card.notes || "";
     draftFormat = card.format;
     draftColor = card.color;
     editError = "";
@@ -51,6 +58,15 @@
     if (!isEditing) {
       resetDraft();
     }
+  });
+
+  // Clean up copy feedback timer on unmount
+  $effect(() => {
+    return () => {
+      if (copyTimer !== null) {
+        clearTimeout(copyTimer);
+      }
+    };
   });
 
   // Lock background page scroll while detail overlay is mounted
@@ -65,7 +81,9 @@
   $effect(() => {
     function handleKeydown(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
-      if (isEditing) {
+      if (isZoomed) {
+        isZoomed = false;
+      } else if (isEditing) {
         cancelEdit();
       } else if (confirmDelete) {
         confirmDelete = false;
@@ -170,6 +188,31 @@
     isEditing = false;
   }
 
+  async function copyText(text: string, field: "barcode" | "customer") {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      copiedField = field;
+      if (copyTimer !== null) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copiedField = null;
+        copyTimer = null;
+      }, 1600);
+    } catch {
+      // Clipboard API unavailable
+    }
+  }
+
   function saveEdit() {
     if (!draftStoreName.trim() || !draftBarcodeNumber.trim()) {
       editError = "Card Type and Barcode Number are required.";
@@ -182,6 +225,7 @@
       card_name: draftCardName.trim() || undefined,
       barcode_number: draftBarcodeNumber.trim(),
       customer_number: draftCustomerNumber.trim() || undefined,
+      notes: draftNotes.trim() || undefined,
       format: draftFormat,
       color: draftColor,
     });
@@ -210,6 +254,7 @@
           bind:cardName={draftCardName}
           bind:barcodeNumber={draftBarcodeNumber}
           bind:customerNumber={draftCustomerNumber}
+          bind:notes={draftNotes}
           bind:format={draftFormat}
           bind:color={draftColor}
         />
@@ -240,7 +285,20 @@
           <p class="brand-subheading">{card.store_name}</p>
         {/if}
         {#if card.customer_number}
-          <p class="customer-subtext">ID: {card.customer_number}</p>
+          <button
+            type="button"
+            class="copy-pill"
+            onclick={() => copyText(card.customer_number!, "customer")}
+            aria-label="Copy customer ID"
+          >
+            <span>ID: {card.customer_number}</span>
+            {#if copiedField === "customer"}
+              <Check size={13} class="copied-icon" />
+              <span class="copied-text">Copied</span>
+            {:else}
+              <Copy size={13} />
+            {/if}
+          </button>
         {/if}
 
         <select
@@ -254,15 +312,51 @@
           {/each}
         </select>
 
-        <BarcodeView
-          value={card.barcode_number}
-          format={card.format}
-          redrawTrigger={renderKey}
-        />
+        <button
+          type="button"
+          class="barcode-tap-target"
+          onclick={() => (isZoomed = true)}
+          aria-label="Expand barcode full screen"
+        >
+          <BarcodeView
+            value={card.barcode_number}
+            format={card.format}
+            redrawTrigger={renderKey}
+          />
+        </button>
+
+        <div class="barcode-tools-row">
+          <button
+            type="button"
+            class="chip-btn"
+            onclick={() => copyText(card.barcode_number, "barcode")}
+          >
+            {#if copiedField === "barcode"}
+              <Check size={14} class="copied-icon" />
+              <span class="copied-text">Copied!</span>
+            {:else}
+              <Copy size={14} />
+              <span>Copy Number</span>
+            {/if}
+          </button>
+
+          <button
+            type="button"
+            class="chip-btn"
+            onclick={() => (isZoomed = true)}
+          >
+            <Maximize2 size={14} />
+            <span>Expand</span>
+          </button>
+        </div>
+
+        {#if card.notes}
+          <div class="notes-box">{card.notes}</div>
+        {/if}
 
         <div class="brightness-nudge">
           <Sun size={16} />
-          <span>Scanner not reading? Boost brightness.</span>
+          <span>Scanner not reading? Tap barcode to expand or boost brightness.</span>
         </div>
 
         <hr class="card-inner-divider" />
@@ -305,6 +399,25 @@
     {/if}
   </div>
 </div>
+
+{#if isZoomed}
+  <button
+    type="button"
+    class="zoom-overlay"
+    onclick={() => (isZoomed = false)}
+    aria-label="Close expanded barcode"
+  >
+    <div class="zoom-content" class:zoom-rotate={card.format !== "QR"}>
+      <BarcodeView
+        value={card.barcode_number}
+        format={card.format}
+        redrawTrigger={renderKey}
+        large={true}
+      />
+      <span class="zoom-hint">Tap anywhere to close</span>
+    </div>
+  </button>
+{/if}
 
 <style>
   .dark-overlay {
@@ -365,11 +478,82 @@
     letter-spacing: 0.04em;
   }
 
-  .customer-subtext {
-    margin: 2px 0 12px;
-    color: #64748b;
-    font-size: 0.85em;
+  .copy-pill {
+    margin: 4px 0 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    color: #475569;
+    font-size: 0.82rem;
     font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .copy-pill:hover {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+  }
+
+  .barcode-tap-target {
+    width: 100%;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: transparent;
+    cursor: zoom-in;
+    display: block;
+  }
+
+  .barcode-tools-row {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-top: 8px;
+    width: 100%;
+  }
+
+  .chip-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .chip-btn:hover {
+    background: #f1f5f9;
+  }
+
+  :global(.copied-icon),
+  .copied-text {
+    color: #059669;
+  }
+
+  .notes-box {
+    width: 100%;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    color: #334155;
+    font-size: 0.84rem;
+    line-height: 1.4;
+    text-align: left;
+    white-space: pre-wrap;
+    word-break: break-word;
   }
 
   select {
@@ -493,5 +677,42 @@
 
   .btn-back:hover {
     background: rgba(255, 255, 255, 0.25);
+  }
+
+  .zoom-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    background: #ffffff;
+    border: none;
+    padding: 20px;
+    margin: 0;
+    width: 100%;
+    height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: zoom-out;
+  }
+
+  .zoom-content {
+    width: min(92vw, 520px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  @media (orientation: portrait) {
+    .zoom-content.zoom-rotate {
+      width: min(82dvh, 560px);
+      transform: rotate(90deg);
+    }
+  }
+
+  .zoom-hint {
+    color: #94a3b8;
+    font-size: 0.8rem;
+    font-weight: 500;
   }
 </style>
